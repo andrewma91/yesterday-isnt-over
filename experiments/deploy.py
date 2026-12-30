@@ -52,7 +52,7 @@ def fit(x, k):
     return spacing(WINDOW_SIZE, k, h, prices)[0]
 
 
-def replay(law, rep=0, B=18):
+def replay(law, rep=0, B=18, *, audit_dir=None):
     build()
     if B not in [18, 66]:
         raise ValueError('use 18 or 66 blocks')
@@ -77,10 +77,14 @@ def replay(law, rep=0, B=18):
         ('count', 1, m, count),
         ('guard', 2, 0, guard),
     ]:
+        if audit_dir is not None and name == 'ref':
+            continue
         blocks = stream(bank, seed, B)
         first = next(blocks)
         d = fit(first, k)
         args = ['play', WINDOW_SIZE, k, mode, old, d, B]
+        if audit_dir is not None:
+            args.append(audit_dir / f'{name}.bin')
         with Popen([exe, *map(str, args)], stdin=PIPE, stdout=PIPE) as p:
             if q is not None:
                 p.stdin.write(q.tobytes())
