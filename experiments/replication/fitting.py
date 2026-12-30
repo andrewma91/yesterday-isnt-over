@@ -159,3 +159,41 @@ def frontier(centers, scores):
         'x': x,
         'y': y,
     }
+
+
+def fit_reset(w, k, x, y):
+    """Fit the exact-terminal bridge on the piecewise-linear planning frontier."""
+    value = np.zeros(k + 1)
+    table = np.zeros((w + 1, k + 1))
+    for remaining in range(1, w + 1):
+        old = value.copy()
+        value[0] = old[0] + 1
+        for m in range(1, min(remaining, k + 1)):
+            scores = y + x * old[m - 1] + (1 - x) * old[m]
+            best = np.argmin(scores)
+            table[remaining, m] = x[best]
+            value[m] = scores[best]
+        if remaining <= k:
+            table[remaining, remaining] = 1.0
+            value[remaining] = 0.0
+    return table, float(value[k] / w)
+
+
+def fit_window(w, k, x, y):
+    reset, reset_ref = fit_reset(w, k, x, y)
+    q, pi, count_gap, count_ref = count_fit(w, k, x, y)
+    zero_price = (1 - y[1]) / x[1]
+    guard, guard_gap, guard_ref = guard_fit(
+        w, k, lambda r: float(np.interp(r, x, y)), zero_price, tol=1e-5
+    )
+    return {
+        'reset': reset,
+        'reset_ref': reset_ref,
+        'count': q,
+        'pi': pi,
+        'count_gap': count_gap,
+        'count_ref': count_ref,
+        'guard': guard,
+        'guard_gap': guard_gap,
+        'guard_ref': guard_ref,
+    }
