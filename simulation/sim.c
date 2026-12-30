@@ -20,7 +20,6 @@ static void seed(uint64_t x) {
     }
 }
 
-// xoshiro256** so saved group numbers can be replayed
 static real draw(void) {
     uint64_t u = rotate(5 * s[1], 7) * 9;
     uint64_t t = s[1] << 17;
@@ -62,7 +61,6 @@ static void back(real *restrict out, const real *v, int c, int m, const Range *b
     if (lo) memset(out, 0, lo * sizeof(real));
     if (hi < top[c] * m) memset(out + hi, 0, (top[c] * m - hi) * sizeof(real));
 
-    // At either edge only one successor may be reachable.
     if (lo < (bounds[c + 1].lo + jump) * m) {
         for (int j = lo; j < lo + m; j++)
             out[j] = a * v[j - offset + m];
@@ -158,7 +156,6 @@ static void move(real *u, real *row, real *v, int jump, int y, int next, int m) 
             u[r] = (1 - a) * u[r] + a * u[r - 1];
         u[0] *= 1 - a;
     }
-    // remove the newly occupied vertex from each lower path
     for (int j = 0; j < m; j++)
         row[j] -= u[next] * v[next * m + j];
     for (int r = next; r <= y; r++)
@@ -171,7 +168,6 @@ static real *alloc(size_t frames) {
     return buf;
 }
 
-// mt19937-64, for the paired deployment streams
 static void random64(uint64_t x, int length) {
     uint64_t state[312];
     for (int i = 0; i < 312; i++) {
@@ -272,7 +268,6 @@ static void group(int f, int trace) {
             if (j) u[(j - 1) * H + start(i + j)] = 1;
         }
 
-        // checkpoint twice so even a million columns fit in memory
         clock_t t = clock();
         real *cur = end;
         for (int c = W - 1; c >= block; c--) {
