@@ -80,3 +80,95 @@ def bike_full(protocol, streams, center, score, risk, cost):
                     'stream': i,
                     'full_map': stats['count']['full_rate'],
                 }
+
+
+def evaluate(output, full, protocol, x, y, train, design, tune, streams, fold=0):
+    ids = np.concatenate([train, design, streams.ravel()] + ([] if tune is None else [tune]))
+    assert len(ids) == len(np.unique(ids))
+    center, score = datasets.train_model(protocol, x, y, train)
+    guide = frontier(center[design], score[design])
+    risk, cost = guide['x'], guide['y']
+    fit = fit_window(W, K, risk, cost)
+    horizon = streams.shape[1]
+    housing = protocol == 'housing'
+    recipes = {}
+    if tune is not None:
+        candidates = matching.grid(W, K, risk, cost, fit)
+        if housing:
+            for quota in range(3, K + 1):
+                reset = fit_reset(W, quota, risk, cost)[0]
+                candidates[f'reset_{quota}'] = ('reset', quota, reset, 0.0, 0.0)
+        recipes = tune_grid(protocol, center, score, tune, horizon, candidates)
+        (output / f'{protocol}-{fold}.json').write_text(json.dumps(recipes, indent=2))
+    if not housing:
+        finite = fit_finite(W, K, horizon // W)
+    if protocol in ('pilot', 'bike-random'):
+        law = 'housing' if protocol == 'pilot' else 'bike'
+        pairs = np.column_stack([center[streams.ravel()], score[streams.ravel()]])
+        np.savetxt(output / f'{law}.csv', pairs, delimiter=',', header='center,score', comments='')
+        np.testing.assert_allclose(
+            pairs, np.loadtxt(f'data/{law}.csv', delimiter=',', skiprows=1), atol=1e-10, rtol=0
+        )
+    for i, ids in enumerate(streams):
+        stream = 100 * (fold + 1) + i + 1 if housing else i
+        if housing:
+            seed = [2026120516, fold, i]
+        else:
+            seed = [42310, 1, i] if protocol == 'pilot' else [26020530 + OFFSET[protocol], i]
+            metrics = deploy(score[ids], center[ids], W, horizon // W, fit, finite, seed)
+            for method, result in metrics.items():
+                yield record(protocol, stream, 'nominal', method, result)
+        if not recipes:
+            continue
+        results = matching.deploy_grid(score[ids], center[ids], candidates, seed, W, K)
+        if housing:
+            for method, key in NOMINAL.items():
+                yield record(protocol, stream, 'nominal', method, results[key])
+        else:
+            yield record(protocol, stream, 'adjusted_base', 'count', results['count_s1'])
+        for target, choices in recipes.items():
+            for method, recipe in choices.items():
+                if recipe:
+                    yield record(
+                        protocol, stream, target, method, matching.evaluate_mix(results, recipe)
+                    )
+    if protocol.startswith('bike'):
+        full.extend(bike_full(protocol, streams, center, score, risk, cost))
+    print(protocol, fold, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--housing', type=Path, default=Path('out/raw'))
+    parser.add_argument(
+        '--download', action='store_true', help='allow sklearn to fetch California Housing'
+    )
+    parser.add_argument('--uci', type=Path, default=Path('out/raw'))
+    args = parser.parse_args()
+    output = Path('out/rebuilt')
+    output.mkdir(parents=True, exist_ok=True)
+    rows = []
+    full = []
+    with threadpool_limits(limits=1):
+        for i, case in enumerate(datasets.housing(args.housing, args.download)):
+            rows.extend(evaluate(output, full, *case, fold=max(0, i - 1)))
+        for protocol, x, y, parts in datasets.uci(args.uci):
+            rows.extend(
+                evaluate(
+                    output,
+                    full,
+                    protocol,
+                    x,
+                    y,
+                    parts['train'],
+                    parts['design'],
+                    parts['tune'],
+                    parts['evaluate'],
+                )
+            )
+    check(full, 'bike_full', ['protocol', 'W', 'T', 'stream'], output)
+    check(rows, 'paired', ['protocol', 'stream', 'target', 'method'], output)
+
+
+if __name__ == '__main__':
+    main()
