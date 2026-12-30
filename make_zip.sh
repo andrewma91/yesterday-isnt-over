@@ -18,14 +18,26 @@ files = [
     'experiments/deploy.py',
     'experiments/empirical.py',
     'experiments/horizon.py',
+    'experiments/replication/aci.py',
+    'experiments/replication/bike.py',
+    'experiments/replication/compare.py',
+    'experiments/replication/datasets.py',
+    'experiments/replication/fitting.py',
+    'experiments/replication/laws.py',
+    'experiments/replication/matching.py',
+    'experiments/replication/nominal.py',
+    'experiments/replication/real.py',
+    'experiments/replication/stress.py',
     'figure_generation/plots.py',
+    'simulation/aci_refit.c',
+    'simulation/bike.cpp',
     'simulation/sim.c',
     'simulation/speed.py',
     'verification/bounds.py',
     'verification/certificates.py',
 ]
 csv_names = (
-    'aci audit bands bike bike_full bounds dip finite floor groups horizon housing '
+    'aci aci_refit audit bands bike bike_full bounds dip finite floor groups horizon housing '
     'issued learn paired paths ranks replay reserves short sim spare stress time'
 )
 json_names = 'bike housing quadratic start stationary words'
