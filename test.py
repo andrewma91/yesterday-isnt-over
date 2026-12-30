@@ -156,12 +156,32 @@ def saved():
     print('saved groups, certificates, horizons and fits: pass')
 
 
+def replay_checks():
+    from experiments.replication.matching import deploy_grid, mix_to_target
+    from experiments.replication.nominal import apply, rank_threshold
+
+    history = [(0.5, 0.4)]
+    assert rank_threshold(0, 0.1, history) == 'full'
+    assert rank_threshold(1, 0.1, history) == 'empty'
+    assert apply((0.5, 0.3), history[0], 0.5)[1] == 0
+    assert apply((0.5, 0.6), history[0], 0.5)[1] == 1
+
+    guard = {'guard': ('guard', 1, [1., 0.], 0., 0.)}
+    results = deploy_grid(np.ones(5), np.zeros(5), guard, 42, 4, 1)
+    assert results['guard'] == dict(width=0.6, miss_rate=0.4, full_rate=0.6, peak=1)
+
+    dev = {'count_a': dict(width=1., miss_rate=0.), 'count_b': dict(width=0., miss_rate=0.1)}
+    assert mix_to_target(dev, 'count', 0.15) is None
+    assert mix_to_target(dev, 'count', 0.05)['share_right'] == 0.5
+
+
 if __name__ == '__main__':
     exhaustive()
     larger()
     learning()
     simulator()
     saved()
+    replay_checks()
     for W, target in zip([256, 1024, 4096, 65536], [0.456515, 0.553252, 0.631856, 0.734660]):
         cost = count.solve(W, W // 4)[0] * W ** (2 / 3)
         print(W, round(cost, 6))
