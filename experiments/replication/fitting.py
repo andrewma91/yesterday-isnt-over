@@ -112,3 +112,50 @@ def guard_fit(w, k, width, zero_price, tol=2e-6):
 
 def guard_requests(k, r):
     return np.r_[np.full(k, r), 0.0]
+
+
+def lower_hull(points):
+    hull = []
+    for point in points:
+        while len(hull) >= 2:
+            a, b = hull[-2:]
+            if (b[1] - a[1]) * (point[0] - b[0]) < (point[1] - b[1]) * (b[0] - a[0]):
+                break
+            hull.pop()
+        hull.append(point)
+    return np.asarray(hull).T
+
+
+def housing_width(centers, radii):
+    def clipped_sum(distances):
+        ordered = np.sort(distances)
+        prefix = np.r_[0.0, np.cumsum(ordered)]
+        i = np.searchsorted(ordered, radii)
+        return prefix[i] + radii * (len(ordered) - i)
+
+    return (clipped_sum(centers) + clipped_sum(1.0 - centers)) / len(centers)
+
+
+def frontier(centers, scores):
+    radii = np.unique(np.r_[0.0, scores])
+    q = (len(scores) - np.searchsorted(np.sort(scores), radii, side='right')) / len(scores)
+    width = housing_width(centers, radii)
+    raw = {}
+    for risk, cost in zip(q, width, strict=True):
+        raw[risk] = min(raw.get(risk, 1.0), cost)
+    raw[1.0] = 0.0
+    raw[0.0] = min(raw.get(0.0, 1.0), 1.0)
+    points = sorted(raw.items())
+    empirical_x, empirical_y = lower_hull(points)
+    raw_x, raw_y = np.asarray(points).T
+    raw[0.0] = 1.0
+    x, y = lower_hull(sorted(raw.items()))
+    assert np.all(np.diff(x) > 0) and np.all(np.diff(y) <= 1e-12)
+    return {
+        'raw_x': raw_x,
+        'raw_y': raw_y,
+        'empirical_x': empirical_x,
+        'empirical_y': empirical_y,
+        'x': x,
+        'y': y,
+    }
