@@ -48,3 +48,47 @@ def sample(case, innovation):
         'u': u,
         'c': c,
     }
+
+
+def exact_risk(data, tie):
+    """True risk at a cutoff after averaging the fresh tie jitter."""
+    case, score, c = data['case'], data['score'], data['c']
+    cutoff = inverse(score, c)
+    if case.startswith('discrete_'):
+        right = inverse(np.minimum(score + 0.05, 1.0), c)
+        strict = 1.0 - right
+        if case == 'discrete_lex':
+            strict += (1.0 - tie) * (right - cutoff)
+        return np.r_[strict, 1.0, 0.0]
+    if case == 'ar1':
+        z = ndtri(cutoff)
+        tails = ndtr((data['mean'][:, None] - z[None, :]) / data['scale'][:, None])
+        return np.c_[tails, np.ones(len(score)), np.zeros(len(score))]
+    if case in {'gradual', 'abrupt'}:
+        tails = 1.0 - cutoff[None, :] ** (1.0 + data['shift'][:, None])
+        return np.c_[tails, np.ones(len(score)), np.zeros(len(score))]
+    return np.r_[1.0 - cutoff, 1.0, 0.0]
+
+
+def oracle_cutoff(data, t, q):
+    level = 1.0 - q
+    u = level ** (1.0 / (1.0 + data['shift'][t]))
+    if data['case'] == 'ar1':
+        u = ndtr(data['mean'][t] + data['scale'][t] * ndtri(level))
+    return quantile(u, data['c'])
+
+
+def past_order(scores, ties, weak):
+    """Column j gives the j-th strictly prior record, or a literal endpoint."""
+    n = len(scores)
+    lookup = np.empty((n, n + 1), dtype=np.int16)
+    rank = np.empty(n, dtype=np.int16)
+    prior = []
+    for t, (value, key) in enumerate(zip(scores, ties, strict=True)):
+        fresh = (float(value), float(key), t)
+        comparator = (float(value), -1.0, -1) if weak else fresh
+        rank[t] = bisect_left(prior, comparator) + 1
+        lookup[t, 0], lookup[t, t + 1] = n, n + 1
+        lookup[t, 1 : t + 1] = [item[2] for item in prior]
+        insort(prior, fresh)
+    return lookup, rank
