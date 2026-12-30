@@ -1,5 +1,8 @@
 # rolling coverage
 
+> [!NOTE]
+> 24.3% saving in corollary 5 applies ONLY to limiting excess width under oracle model
+
 a miss uses one credit for W rounds. this code compares that rule with replenishing all credits at a block boundary. for the exact controller, call `next` for its first risk, then `send(0)` for a hit or `send(1)` for a miss.
 
 ## where to look
