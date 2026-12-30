@@ -15,6 +15,62 @@ a miss uses one credit for W rounds. this code compares that rule with replenish
 | [deploy.py](experiments/deploy.py) and [empirical.py](experiments/empirical.py) | replay policies and summarize paired results from [data](data/) |
 | [plots.py](figure_generation/plots.py) | draws all 14 figures |
 
+## main results
+
+a reset quota allows $k$ misses per aligned block of $W$ rounds. a rolling quota allows $k$ in **every** $W$ consecutive rounds. write $a=k/W$ and let $j(q)$ be the least expected width at miss probability $q$. **excess** is optimal average width above $j(a)$. the **premium** is optimal rolling width minus optimal reset width.
+
+the oracle knows the IID law, chooses a risk before each observation and sees the outcome immediately. widths are bounded, and full and empty sets are available. the rate results assume an interior quota fraction and a continuous convex frontier with uniform two-sided quadratic growth around a negative supporting slope.
+
+### theorem 1 · when overlap reaches its full cost
+
+start with no live misses and run for $T=BW$ rounds. reset excess is $\Theta(\log W/W)$. for every whole-block horizon, the optimal rolling excess satisfies
+
+$$
+\Delta_{B,W}=\Theta\left(\frac{\bar B}{W}\left[1+\log\left(1+\frac{W}{\bar B^3}\right)\right]\right),
+\qquad \bar B=\min\{B,W^{1/3}\}.
+$$
+
+the lower bound covers every causal policy, even one that knows the horizon and all expiration dates. rolling excess reaches order $W^{-2/3}$ at $T\asymp W^{4/3}$. the premium has the displayed order for sufficiently large $B$, and for every $B\ge2$ on the paper's quadratic frontier.
+
+### theorem 2 · the first boundary already costs something
+
+the two optima coincide for one block. for every $B\ge2$ and $0<k<W$, the rolling premium is strictly positive. this only requires the oracle model and a continuous, convex, nonaffine frontier with $j(0)>\min_q j(q)$.
+
+### theorem 3 · what each policy pays in the long run
+
+take the long run at fixed $W,k$, then let $W$ grow. counting live misses achieves the optimal rolling rate.
+
+| policy class | optimal excess width |
+|---|---|
+| aligned reset | $\Theta(\log W/W)$ |
+| all causal rolling policies | $\Theta(W^{-2/3})$ |
+| stationary count feedback | $\Theta(W^{-2/3})$ |
+| constant request with a stop at capacity | $\Theta(W^{-1/2})$ |
+
+### theorem 4 · the exact rolling cost
+
+let $a\to\alpha\in(0,1)$ and suppose $j$ is twice continuously differentiable near $\alpha$, with $\lambda=-j'(\alpha)>0$, $g=j''(\alpha)>0$ and $v=\alpha(1-\alpha)$. over all causal rolling policies,
+
+$$
+W^{2/3}\big[J_{\mathrm{roll}}-j(a)\big]\longrightarrow
+C_{\mathrm{roll}}=\left(\frac{9\pi^2gv^2\lambda^2}{8}\right)^{1/3}.
+$$
+
+the same limit holds from empty at any deterministic horizon with $T/W^{4/3}\to\infty$. [algorithm 2](controllers/rolling.py) respects the cap on every sequence and attains the long-run constant in polynomial time.
+
+under the paper's frozen, atomless score and observed-width assumptions, a polynomial-time learner needs neither the law nor the horizon. including setup, its expected average width is within $o(W^{-2/3})$ of the oracle at those horizons. both choose cutoffs in the same family before seeing the current features.
+
+### corollary 5 · the value of expiration dates
+
+under theorem 4(a), using expiration dates saves **24.3% of excess width** in the limit compared with the best stationary count rule. the fraction is the same across admissible frontiers and interior limiting quotas.
+
+$$
+\frac{J_{\mathrm{roll}}-j(a)}{J_{\mathrm{count}}-j(a)}
+\longrightarrow \frac{(9\pi^2/16)^{1/3}}{|a_1|}\approx 0.757,
+$$
+
+where $a_1$ is the largest negative zero of the Airy function. for the quadratic example at $\alpha=1/4$, the count and rolling constants are $0.829$ and $0.627$.
+
 ## running it
 
 use python 3.11+ and a C11 compiler on macOS or Linux.
