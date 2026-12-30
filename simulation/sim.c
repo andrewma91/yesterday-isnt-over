@@ -192,6 +192,8 @@ static void random64(uint64_t x, int length) {
 static int *tree, *history, live, peak, missed;
 static real *scores, *obs, total, adjusted;
 
+static FILE *audit;
+
 static int issue(real q, int i) {
     if (!i) {
         if (fread(obs, 4 * sizeof(real), W, stdin) != (size_t)W) fail("short stream");
@@ -204,6 +206,7 @@ static int issue(real q, int i) {
     real r = t * (1 - q), frac = r - floor(r);
     int z = (int)r + (coin < frac), bit = z == 0;
     real width = z == t;
+    real cut = width;
     if (z && z < t) {
         // ranks are compressed offline, but only past scores enter this tree
         int pos = 0;
@@ -215,9 +218,13 @@ static int issue(real q, int i) {
             }
         }
         if (pos >= W) fail("missing cutoff");
-        real cut = scores[pos + 1];
+        cut = scores[pos + 1];
         bit = index > pos + 1;
         width = center < 0 ? cut : fmin(1, center + cut) - fmax(0, center - cut);
+    }
+    if (audit) {
+        real record[] = {q, cut, width};
+        if (fwrite(record, sizeof(real), 3, audit) != 3) fail("audit write failed");
     }
     scores[index] = score;
     for (int j = index; j <= W; j += j & -j)
@@ -468,7 +475,10 @@ int main(int argc, char **argv) {
         random64(strtoull(argv[2], NULL, 10), atoi(argv[3]));
         return 0;
     }
-    if (argc != 8) fail("use: sim curve W k n d first groups (negative groups for trace)");
+    if (argc == 9 && !strcmp(argv[1], "play")) {
+        audit = fopen(argv[8], "wb");
+        if (!audit) fail("cannot open audit file");
+    } else if (argc != 8) fail("use: sim curve W k n d first groups (negative groups for trace)");
     W = atoi(argv[2]);
     if (W < 2 || W > 2000000) fail("bad window");
     if (!strcmp(argv[1], "bands")) {
@@ -489,6 +499,7 @@ int main(int argc, char **argv) {
         step = calloc(W, sizeof(int));
         if (!top || !step) fail("allocation failed");
         play(atoi(argv[4]), atoi(argv[5]), atoi(argv[6]), atoi(argv[7]));
+        if (audit && fclose(audit)) fail("audit close failed");
         free(top);
         free(step);
         return 0;
