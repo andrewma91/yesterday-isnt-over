@@ -197,3 +197,77 @@ def fit_window(w, k, x, y):
         'guard_gap': guard_gap,
         'guard_ref': guard_ref,
     }
+
+
+@dataclass
+class FinitePolicy:
+    tubes: list | None
+    sine_requests: np.ndarray | None
+    sine_occupancy: np.ndarray | None
+    details: dict
+
+
+def conditional_block(center, corridor, probabilities):
+    """Compute Bernoulli continuation mass within the prescribed prefix corridor."""
+    w = len(probabilities)
+    possible = np.abs(np.arange(w + 2)[None, :] - center[:, None]) <= corridor[:, None]
+    mass = np.zeros((w + 1, w + 2))
+    mass[w] = possible[w]
+    action = np.zeros_like(mass)
+    for r in range(w - 1, -1, -1):
+        p = probabilities[r]
+        no = (1 - p) * mass[r + 1, :-1]
+        yes = p * mass[r + 1, 1:]
+        row = (no + yes) * possible[r, :-1]
+        mass[r, :-1] = row
+        np.divide(yes, no + yes, out=action[r, :-1], where=row > 0)
+    assert mass[0, 0] > 0
+    # Enumerate supported prefix counts, which is sufficient for window feasibility.
+    reachable = np.zeros_like(possible)
+    reachable[0, 0] = True
+    for r in range(w):
+        reachable[r + 1] = reachable[r] & (action[r] < 1)
+        reachable[r + 1, 1:] |= reachable[r, :-1] & (action[r, :-1] > 0)
+        assert np.all(mass[r + 1, reachable[r + 1]] > 0)
+    low = np.argmax(reachable, axis=1)
+    high = w + 1 - np.argmax(reachable[:, ::-1], axis=1)
+    return action, low, high, float(mass[0, 0])
+
+
+def fit_finite(w, k, blocks):
+    if blocks == 1:
+        return FinitePolicy(None, None, None, {'branch': 'uniform_one_block'})
+    if blocks > w ** (1 / 3):
+        depth = min(k, int(w ** (1 / 3)))
+        weight = np.sin(np.pi * np.arange(1, depth + 2) / (depth + 2)) ** 2
+        pi, q, _ = request_law(w, k, k - depth, weight / weight.sum())
+        return FinitePolicy(None, q, pi, {'branch': 'sine_initialized', 'depth': depth})
+    d = min(k - 1, max(2, blocks))
+    slope = (k - d) / w
+    shape = min(1.0, 2 * d * slope)
+    rounds = np.arange(w + 1)
+    width = np.sqrt(d * d + shape * np.minimum(rounds, w - rounds) / blocks)
+    tubes, supports, roots = [], [], []
+    for b in range(blocks):
+        center = slope * rounds + ((blocks - 1) / 2 - b) * (width - d)
+        p = np.diff(center)
+        assert np.all((p > 0) & (p < 1))
+        action, low, high, root = conditional_block(center, 0.30 * width, p)
+        assert high[-1] <= k
+        tubes.append(action)
+        supports.append((low, high))
+        roots.append(root)
+    for (low, high), (_, next_high) in itertools.pairwise(supports):
+        assert np.max(high[-1] - low + next_high) <= k
+    return FinitePolicy(
+        tubes,
+        None,
+        None,
+        {
+            'branch': 'conditioned_prefix',
+            'd': d,
+            'shape': shape,
+            'root_probabilities': roots,
+            'terminal_ranges': [(int(low[-1]), int(high[-1])) for low, high in supports],
+        },
+    )
