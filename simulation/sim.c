@@ -54,35 +54,49 @@ static int start(int i) {
     return (n-1-i)*(d+1)+(d+1)/2;
 }
 
-// every completion has the same weight. use probabilities to avoid overflow.
-static void back(real *out, const real *v, int c, int m) {
-    memset(out,0,sizeof(real)*H*m);
-    for (int y=0; y<top[c]; y++) {
-        int r = y-step[c];
-        for (int b=0; b<=1; b++) {
-            if (r+b<0 || r+b>=top[c+1]) continue;
-            const real *p = v+(r+b)*m;
-            for (int j=0; j<m; j++) out[y*m+j] += (b?a:1-a)*p[j];
-        }
+typedef struct {
+    int lo, hi;
+} Range;
+
+// Only heights in [lo, hi) can reach a remaining endpoint.
+static void back(real *restrict out, const real *v, int c, int m, const Range *bounds) {
+    int jump = step[c];
+    int lo = bounds[c].lo*m, hi = bounds[c].hi*m;
+    int offset = jump*m;
+    if (lo) memset(out,0,lo*sizeof(real));
+    if (hi < top[c]*m) memset(out+hi,0,(top[c]*m-hi)*sizeof(real));
+
+    // At either edge only one successor may be reachable.
+    if (lo < (bounds[c+1].lo+jump)*m) {
+        for (int j=lo; j<lo+m; j++) out[j] = a*v[j-offset+m];
+        lo += m;
+    }
+    if (hi == (bounds[c+1].hi+jump)*m && hi>lo) {
+        hi -= m;
+        for (int j=hi; j<hi+m; j++) out[j] = (1-a)*v[j-offset];
+    }
+    for (int j=lo; j<hi; j++) {
+        real left = (1-a)*v[j-offset];
+        out[j] = left + a*v[j-offset+m];
     }
 }
 
 // basis changes cancel in the ratio of the determinants
-static void orthogonalize(real *u, int count, int stride, int gap) {
+static void orthogonalize(real *u, int count, int stride, int gap, int height) {
     for (int i=0; i<count; i++) {
         real *x = u+i*gap;
         for (int pass=0; pass<2; pass++) {
             for (int j=0; j<i; j++) {
                 real *v = u+j*gap;
                 real dot = 0;
-                for (int r=0; r<H*stride; r+=stride) dot += x[r]*v[r];
-                for (int r=0; r<H*stride; r+=stride) x[r] -= dot*v[r];
+                for (int r=0; r<height*stride; r+=stride) dot += x[r]*v[r];
+                for (int r=0; r<height*stride; r+=stride) x[r] -= dot*v[r];
             }
             real norm = 0;
-            for (int r=0; r<H*stride; r+=stride) norm += x[r]*x[r];
+            for (int r=0; r<height*stride; r+=stride) norm += x[r]*x[r];
             if (!(norm>0)) fail("singular frame");
             real scale = 1/sqrt(norm);
-            for (int r=0; r<H*stride; r+=stride) x[r] *= scale;
+            for (int r=0; r<height*stride; r+=stride) x[r] *= scale;
         }
     }
 }
@@ -222,7 +236,8 @@ static void group(int f, int trace) {
     real *saved = alloc(len+1), *mid = alloc(chunk+1), *buf = alloc(chunk+1);
     real *u = alloc(1), rows[32*32];
     int *path = calloc(W+1,sizeof(int));
-    if (!path) fail("allocation failed");
+    Range *bounds = calloc(W+1,sizeof(Range));
+    if (!path || !bounds) fail("allocation failed");
     for (int c=0; c<=W; c++) top[c] = H;
     real slope[] = {1.25-a/2,2*exp(-2*a)/(1-exp(-2)),3*(1-a)*(1-a),4/pow(1+3*a,2)};
     real loss = 0, longest = 0;
@@ -231,6 +246,12 @@ static void group(int f, int trace) {
     for (int i=0; i<n; i++) {
         int m = n-i, size = m*H, y = start(i);
         path[0] = y;
+        bounds[W] = (Range){start(n-1), y+1};
+        for (int c=W-1; c>=0; c--) {
+            int lo = bounds[c+1].lo + step[c] - 1;
+            int hi = bounds[c+1].hi + step[c];
+            bounds[c] = (Range){lo>0 ? lo : 0, hi<top[c] ? hi : top[c]};
+        }
         real *end = saved+(size_t)len*size;
         memset(end,0,size*sizeof(real));
         memset(u,0,size*sizeof(real));
@@ -244,10 +265,10 @@ static void group(int f, int trace) {
         real *cur = end;
         for (int c=W-1; c>=block; c--) {
             real *out = buf+(c%2)*size;
-            back(out,cur,c,m);
+            back(out,cur,c,m,bounds);
             cur = out;
             if (c%block==0) {
-                orthogonalize(cur,m,m,1);
+                orthogonalize(cur,m,m,1,top[c]);
                 memcpy(saved+(size_t)(c/block)*size,cur,size*sizeof(real));
             }
         }
@@ -260,20 +281,21 @@ static void group(int f, int trace) {
             memcpy(mid+parts*size,cur,size*sizeof(real));
             for (int c=hi-1; c>=lo+chunk; c--) {
                 real *out = buf+(c%2)*size;
-                back(out,cur,c,m);
+                back(out,cur,c,m,bounds);
                 cur = out;
                 if ((c-lo)%chunk==0) memcpy(mid+(c-lo)/chunk*size,cur,size*sizeof(real));
             }
-            if (b) orthogonalize(u,m-1,1,H);
+            if (b) orthogonalize(u,m-1,1,H,y);
             for (int j=0; j<parts; j++) {
                 int l = lo+j*chunk, r = l+chunk<hi ? l+chunk : hi;
                 memcpy(buf+(r-l)*size,mid+(j+1)*size,size*sizeof(real));
                 for (int c=r-1; c>=l; c--)
-                    back(buf+(c-l)*size,buf+(c-l+1)*size,c,m);
+                    back(buf+(c-l)*size,buf+(c-l+1)*size,c,m,bounds);
 
                 memset(rows,0,sizeof(real)*m*(m-1));
+                int high = y<bounds[l].hi ? y : bounds[l].hi;
                 for (int p=0; p<m-1; p++)
-                    for (int z=0; z<y; z++)
+                    for (int z=bounds[l].lo; z<high; z++)
                         for (int h=0; h<m; h++) rows[p*m+h] += u[p*H+z]*buf[z*m+h];
 
                 for (int c=l; c<r; c++) {
@@ -300,6 +322,7 @@ static void group(int f, int trace) {
     free(saved);
     free(buf);
     free(mid);
+    free(bounds);
     free(path);
 }
 
