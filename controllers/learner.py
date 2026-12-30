@@ -3,15 +3,16 @@ from math import pi, ceil, fsum, isfinite
 from controllers.rolling import requests
 
 
-def reference(W,k):
-    l,r = 0,k
-    while r-l>1:
-        d = (l+r)//2
-        if (d*W)**3 < (k*(W-k))**2:
-            l = d
+def reference(W, k):
+    target = (k * (W - k)) ** 2
+    low, high = 0, k
+    while high - low > 1:
+        reserve = (low + high) // 2
+        if (reserve * W) ** 3 < target:
+            low = reserve
         else:
-            r = d
-    return r
+            high = reserve
+    return high
 
 
 def fit(block,k,width):
