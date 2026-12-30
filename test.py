@@ -63,16 +63,8 @@ def exhaustive():
                             safe(a + b, W, k)
                             joins += 1
     print(
-        cells,
-        'cells,',
-        groups,
-        'groups,',
-        children,
-        'children,',
-        zero,
-        'impossible,',
-        joins,
-        'joins',
+        f'{cells} cells, {groups} groups, {children} children, '
+        f'{zero} impossible, {joins} joins'
     )
     assert (cells, groups, children, zero, joins) == (179, 7136, 42404, 14245, 10979)
 
