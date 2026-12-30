@@ -86,3 +86,79 @@ def deploy_grid(scores, centers, candidates, seed, w, k):
         }
         for i, name in enumerate(ids)
     }
+
+
+def mix_to_target(development, family, target):
+    eligible = {key: val for key, val in development.items() if key.startswith(family + '_')}
+    options = []
+    for left, a in eligible.items():
+        if abs(a['miss_rate'] - target) <= 1.0e-12:
+            options.append((a['width'], left, left, 0.0))
+        for right, b in eligible.items():
+            if a['miss_rate'] < target < b['miss_rate']:
+                share = (target - a['miss_rate']) / (b['miss_rate'] - a['miss_rate'])
+                options.append(
+                    ((1.0 - share) * a['width'] + share * b['width'], left, right, share)
+                )
+    if not options:
+        return None
+    cost, left, right, share = min(options)
+    return {
+        'left': left,
+        'right': right,
+        'share_right': share,
+        'dev_target': target,
+        'dev_width': cost,
+    }
+
+
+TARGETS = (0.05, 0.06, 0.07, 0.08)
+FAMILIES = ('slack', 'guard', 'count', 'aci')
+METRICS = ('width', 'miss_rate', 'full_rate', 'peak')
+
+
+def slack_reset(w, k, x, y, price):
+    rule = np.zeros((w + 1, k + 1))
+    value = np.zeros(k + 1)
+    step_cost = y + price * x
+    for remaining in range(1, w + 1):
+        old = value.copy()
+        value[0] += 1.0
+        for m in range(1, k + 1):
+            cost = step_cost + x * old[m - 1] + (1 - x) * old[m]
+            best = np.argmin(cost)
+            rule[remaining, m] = x[best]
+            value[m] = cost[best]
+    return rule
+
+
+def grid(w, k, x, y, fit):
+    candidates = {}
+    for price in np.r_[0.0, np.geomspace(0.1, 30.0, 41)]:
+        candidates[f'slack_{price:.12g}'] = ('slack', k, slack_reset(w, k, x, y, price), 0.0, 0.0)
+    for family in ('guard', 'count'):
+        for scale in (0.45, 0.60, 0.75, 0.90, 1.0, 1.15, 1.30, 1.60, 2.0):
+            candidates[f'{family}_s{scale:g}'] = (
+                family,
+                k,
+                np.minimum(scale * np.asarray(fit[family]), 1.0),
+                0.0,
+                0.0,
+            )
+    for q in (0.03, 0.045, 0.06, 0.075, 0.09, 0.105, 0.12, 0.15, 0.2, 0.3):
+        candidates[f'guard_q{q:g}'] = ('guard', k, np.r_[np.full(k, q), 0.0], 0.0, 0.0)
+    for target in (0.035, 0.045, 0.055, 0.065, 0.075, 0.085, 0.10, 0.12):
+        for step in (0.001, 0.005, 0.02, 0.05):
+            candidates[f'aci_{target:g}_{step:g}'] = ('aci', k, None, target, step)
+    return candidates
+
+
+def evaluate_mix(results, recipe):
+    if recipe is None:
+        return None
+    a, b = results[recipe['left']], results[recipe['right']]
+    weight = recipe['share_right']
+    return {
+        key: ((1 - weight) * a[key] + weight * b[key]) if key != 'peak' else max(a[key], b[key])
+        for key in METRICS
+    }
