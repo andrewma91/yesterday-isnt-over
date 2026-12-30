@@ -126,3 +126,20 @@ def uci(folder):
     yield 'bike-future-shuffled', x, y, parts
     x, y, _, _ = load_wine(folder / 'wine-uci.zip')
     yield 'wine-random', x, y, grouped_wine_partition(x)
+
+
+def train_model(protocol, x, y, train):
+    if protocol.startswith('bike'):
+        model = HistGradientBoostingRegressor(
+            max_iter=120,
+            learning_rate=0.08,
+            l2_regularization=1.0,
+            max_leaf_nodes=31,
+            early_stopping=False,
+            random_state=26020510,
+        )
+    else:
+        model = make_pipeline(StandardScaler(), Ridge(alpha=1.0))
+    model.fit(x[train], y[train])
+    center = np.clip(model.predict(x), 0, 1)
+    return center, np.abs(y - center)
