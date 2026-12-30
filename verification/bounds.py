@@ -6,7 +6,6 @@ from controllers.rolling import completions
 
 
 def log_unit(x):
-    # log x = 2 atanh(y), with the remaining terms bounded geometrically
     y = (x - 1) / (x + 1)
     assert 0 <= y <= F(1, 2)
     l = 2 * sum(y**i / i for i in range(1, 65, 2))
