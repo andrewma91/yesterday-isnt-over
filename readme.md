@@ -13,6 +13,9 @@ a miss uses one credit for W rounds. this code compares that rule with replenish
 | [sim.c](simulation/sim.c) | runs the large windows |
 | [certificates.py](verification/certificates.py) and [bounds.py](verification/bounds.py) | check the numerical certificates and determinant bounds |
 | [deploy.py](experiments/deploy.py) and [empirical.py](experiments/empirical.py) | replay policies and summarize paired results from [data](data/) |
+| [real.py](experiments/replication/real.py) | rebuild the regressors, choose policies on development rows and evaluate paired streams |
+| [stress.py](experiments/replication/stress.py) | replay drift, dependence, ties and curvature controls |
+| [bike.py](experiments/replication/bike.py) and [aci.py](experiments/replication/aci.py) | audit Bike widths and rerun the independent ACI search |
 | [plots.py](figure_generation/plots.py) | draws all 14 figures |
 
 ## main results
@@ -71,6 +74,17 @@ $$
 
 where $a_1$ is the largest negative zero of the Airy function. for the quadratic example at $\alpha=1/4$, the count and rolling constants are $0.829$ and $0.627$.
 
+## which checks go with each result
+
+| claim | numerical check | scope |
+|---|---|---|
+| theorem 1 | [horizon calculations](experiments/horizon.py), figures 4 and 12–14 | costs of feasible policies at fixed horizons |
+| theorem 2 | [finite recursion](verification/certificates.py), table 9 | strict gaps in the computed cells |
+| theorem 3 | [stationary bounds](verification/certificates.py), table 7 | count, guard and reset comparisons |
+| theorem 4 and corollary 5 | [exact requests](controllers/rolling.py), [determinant checks](verification/bounds.py), figures 5–6 and table 6 | finite simulations, numerical bounds and the ratio of limiting constants |
+
+the proofs are in the paper. the 24.3% saving concerns limiting excess width. it is not a prediction for total interval width on a dataset.
+
 ## running it
 
 use python 3.11+ and a C11 compiler on macOS or Linux.
@@ -105,9 +119,39 @@ python run.py all
 - `sim 0 256 400` runs 400 groups. use curve 0–3, W, optional group count and first index. `data/sim.csv` gives the full sizes. `bench 256`, `paths`, `sweep 1600`, `full`, `aci` and `tune 256` check timings, paths, rounding, full sets and ACI. larger runs can take hours.
 - `deploy bike 0 18` replays all four policies for stream 0. use quadratic (0–63), housing or bike (0–23), and 18 or 66 blocks. `data/learn.csv` holds both horizons. `value` is adjusted excess for quadratic and normalized width otherwise.
 
+## rebuilding from source
+
+`python run.py all` uses saved inputs. these slower checks write separate files under `out/rebuilt/` and compare them with [data](data/). run from the project root.
+
+### real data
+
+put the original UCI [Bike Sharing](https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset) and [Wine Quality](https://archive.ics.uci.edu/dataset/186/wine+quality) ZIPs in `out/raw/` as `bike-uci.zip` and `wine-uci.zip`. keep them compressed.
+
+```
+python -m experiments.replication.real --download
+```
+
+`--download` lets scikit-learn fetch California Housing. for local files, omit it and use `--housing DIR` for the scikit-learn data folder and `--uci DIR` for the two ZIPs.
+
+[datasets.py](experiments/replication/datasets.py) fits ridge regression on Housing and Wine and gradient boosting on Bike. [fitting.py](experiments/replication/fitting.py) builds policies from the design split. [matching.py](experiments/replication/matching.py) selects mixtures on tuning rows before evaluation. the pilot uses its original train, development and evaluation split. chronological and shuffled Bike share the same test rows.
+
+the checks cover both prediction banks, 902 paired rows and 192 Bike count full-set frequencies. the JSON files record the selected mixtures. differences in numerical solvers can change a fitted policy. inspect the rebuilt CSVs if a comparison fails.
+
+### stress tests, ACI and Bike
+
+```
+python -m experiments.replication.stress
+python -m experiments.replication.aci
+python -m experiments.replication.bike --workers 2
+```
+
+- **stress** regenerates 48 paired streams for each of eight score laws. it checks all 1,872 rows, including conditional-risk bias, full-set frequency and peak misses.
+- **ACI** searches 169 coarse and 25 local settings per window. seeds 5 and 6 are for tuning. seed label 0 marks the separate evaluation generator. the check compares with the [archived refit](data/aci_refit.csv). the [printed table](data/aci.csv) came from a different run whose full tuning traces are unavailable. at W = 65,536 the refit gives 0.71659 versus 0.71845 printed. `run.py tune` is a shorter exploratory search.
+- **Bike** requires C++17 and about 4 GB of free disk space for temporary files. the [integration](simulation/bike.cpp) uses actual requests on blocks 3–66 for 24 streams. the two learner starts share the same post-setup path, so the reference rows reuse that path. the learner loses by 0.06444 rentals per interval, against 0.06413 expected. all four plotted contributions agree to three decimals. individual request bins differ. `bike/bin-differences.csv` records the discrepancy and `bike/edges.csv` counts nearby requests. rounding is a possible explanation.
+
 ## scope
 
-the figures reproduce the comparisons in a new layout. the earlier fit and stress experiments, policy selection, issued-only pilot and full bike integration are saved results. model training, historical precision and dense-band checks, and original small-run, timing and ACI tuning traces are absent. reruns with different draws or hardware can differ. the short sweep uses the original small budget. pass 1600 groups for narrower intervals.
+the earlier spacing variants, issued-only pilot, original timing records and some historical precision checks remain saved inputs. the figures use a new layout. reruns with different draws or hardware can differ. the short sweep uses the original small budget. pass 1600 groups for narrower intervals.
 
 the 64-group records supersede smaller batches at the largest windows. group length follows the jobs and the paper, even where a saved summary marked it as one.
 
