@@ -54,3 +54,75 @@ def load_wine(path):
     assert data.shape == (4898, 12)
     assert np.all((data[:, -1] >= 0) & (data[:, -1] <= 10))
     return data[:, :-1], data[:, -1] / 10, data[:, -1], np.arange(len(data))
+
+
+def generator(*parts):
+    return np.random.default_rng(np.random.SeedSequence(parts))
+
+
+def partition(order, n_train, n_design, n_tune, n_test, horizon):
+    offsets = np.cumsum([0, n_train, n_design, n_tune, n_test])
+    roles = [order[a:b] for a, b in itertools.pairwise(offsets)]
+    assert len(np.unique(np.concatenate(roles))) == sum((n_train, n_design, n_tune, n_test))
+    return {
+        'train': roles[0],
+        'design': roles[1],
+        'tune': roles[2],
+        'evaluate': roles[3].reshape(-1, horizon),
+        'unused': order[offsets[-1] :],
+    }
+
+
+def grouped_wine_partition(features):
+    order = generator(26020511).permutation(len(features))
+    degree = np.empty_like(order)
+    degree[order] = np.arange(len(order))
+    groups = {}
+    for i in order:
+        groups.setdefault(tuple(features[i]), []).append(i)
+    available = list(groups.values())
+    packed = []
+    for target in (2300, 600, 320, 320, 320, 320, 320, 320):
+        chosen, deferred = [], []
+        for group in available:
+            if len(group) <= target - len(chosen):
+                chosen.extend(group)
+            else:
+                deferred.append(group)
+        if len(chosen) != target:
+            raise RuntimeError('Cannot construct exact non-overlapping Wine Quality groups')
+        packed.extend(sorted(chosen, key=degree.__getitem__))
+        available = deferred
+    packed.extend(row for group in available for row in group)
+    return partition(np.asarray(packed), 2300, 600, 640, 1280, 320)
+
+
+def housing(folder, download):
+    data = fetch_california_housing(data_home=folder, download_if_missing=download)
+    x, y = data.data, data.target / 6
+    assert x.shape == (20640, 8) and np.all((0 <= y) & (y <= 1))
+    order = generator(71000).permutation(len(y))
+    pilot = generator(905781).permutation(order[12960:]).reshape(8, 960)
+    yield 'pilot', x, y, order[:10320], order[10320:12960], None, pilot
+
+    ids = np.arange(len(y))
+    test = generator(2026120501).permutation(np.setdiff1d(ids, pilot))[:8640].reshape(3, 3, 960)
+    remaining = generator(2026120501, 1).permutation(np.setdiff1d(ids, test))
+    for fold, streams in enumerate(test):
+        train = generator(2026120511 + fold).choice(remaining[2880:], 8640, replace=False)
+        yield 'housing', x, y, train, remaining[:960], remaining[960:2880], streams
+
+
+def uci(folder):
+    x, y, _, _ = load_bike(folder / 'bike-uci.zip')
+    order = generator(26020501).permutation(len(y))
+    for protocol, ids in [('bike-random', order), ('bike-chronological', np.arange(len(y)))]:
+        parts = partition(ids, 8600, 1600, 1920, 5120, 640)
+        yield protocol, x, y, parts
+    parts = parts.copy()
+    parts['evaluate'] = np.array(
+        [generator(26020502, i).permutation(stream) for i, stream in enumerate(parts['evaluate'])]
+    )
+    yield 'bike-future-shuffled', x, y, parts
+    x, y, _, _ = load_wine(folder / 'wine-uci.zip')
+    yield 'wine-random', x, y, grouped_wine_partition(x)
