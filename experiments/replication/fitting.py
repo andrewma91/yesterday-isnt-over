@@ -68,3 +68,47 @@ def count_fit(w, k, x, y):
     if not -2e-9 < gap < 1e-6:
         raise RuntimeError(f'Count certificate numerical gap {gap}')
     return q, pi, max(gap, 0.0), upper
+
+
+@cache
+def mu(w, k, r):
+    if r == 0:
+        return 0.0
+    if r == 1:
+        return k / w
+    m = np.arange(k + 1)
+    log_w = gammaln(w + 1) - gammaln(m + 1) - gammaln(w - m + 1) + m * np.log(r / (1 - r))
+    weight = np.exp(log_w - log_w.max())
+    return float(weight @ m / (w * weight.sum()))
+
+
+def guard_fit(w, k, width, zero_price, tol=2e-6):
+    def price(r):
+        return (1 - width(r)) / r if r else zero_price
+
+    low, high = 0.0, 1.0
+    # For an interval [a,b], revenue cannot exceed price(a)*mu(b).
+    heap = []
+    best = 0.0
+    best_r = 0.0
+
+    def add(a, b):
+        nonlocal best, best_r
+        for r in (a, b):
+            rev = price(r) * mu(w, k, r)
+            if rev > best:
+                best, best_r = rev, r
+        heapq.heappush(heap, (-price(a) * mu(w, k, b), a, b))
+
+    for a, b in zip(np.linspace(low, high, 33)[:-1], np.linspace(low, high, 33)[1:]):
+        add(float(a), float(b))
+    while -heap[0][0] > best + tol:
+        _, a, b = heapq.heappop(heap)
+        mid = (a + b) / 2
+        add(a, mid)
+        add(mid, b)
+    return guard_requests(k, best_r), max(0.0, -heap[0][0] - best), 1 - best
+
+
+def guard_requests(k, r):
+    return np.r_[np.full(k, r), 0.0]
